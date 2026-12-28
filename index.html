@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Browser Code Runner</title>
+<meta name="description" content="Run Python, SQLite and PostgreSQL in the browser, with no server.">
+<style>
+:root { color-scheme: light dark; --page: light-dark(#f6f8fa, #0a0c11); --card: light-dark(#fff, #171a21); --line: light-dark(#d0d7de, #2f3540); --ink: light-dark(#10151f, #f4f6fa); --dim: light-dark(#525c6b, #a3abb8); --accent: light-dark(#0969da, #58c4ff); --on-accent: light-dark(#fff, #0a0c11); --bad: light-dark(#b3261e, #ff8a80); }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
+main { max-width: 860px; margin: 0 auto; padding: 48px 20px; }
+h1 { font-size: 34px; line-height: 1.15; letter-spacing: -.02em; margin: 0 0 8px; }
+p { margin: 0 0 24px; color: var(--dim); }
+a { color: var(--accent); }
+.bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+button { font: inherit; font-weight: 600; padding: 8px 16px; min-height: 44px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; }
+button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+#run { margin-left: auto; background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+button:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+textarea, #result { display: block; width: 100%; font: 15px/1.6 ui-monospace, Menlo, Consolas, monospace; background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; padding: 16px; tab-size: 4; }
+textarea { min-height: 230px; resize: vertical; }
+#status { min-height: 24px; margin: 16px 0 8px; font-size: 15px; }
+#result { min-height: 96px; overflow-x: auto; }
+pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+.bad { color: var(--bad); }
+table { border-collapse: collapse; }
+table + table { margin-top: 16px; }
+th, td { text-align: left; padding: 4px 24px 4px 0; border-bottom: 1px solid var(--line); }
+th { color: var(--dim); font-weight: 500; }
+</style>
+</head>
+<body>
+<main>
+<h1>Run code in the browser</h1>
+<p>Python, SQLite and PostgreSQL, with no server. Your code never leaves this page. <a href="https://github.com/Owerre/browser-code-runner">See how it works</a></p>
+<div class="bar">
+<button data-language="python">Python</button>
+<button data-language="sqlite">SQLite</button>
+<button data-language="postgres">PostgreSQL</button>
+<button id="run">Run</button>
+</div>
+<textarea id="code" aria-label="Code" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+<p id="status" role="status"></p>
+<div id="result" aria-label="Result"></div>
+</main>
+<script type="module">
+import { createRunner } from './src/runner.js';
+
+const SETUP = `create table orders (customer text, total int);
+insert into orders values ('Ada', 40), ('Olu', 25), ('Ada', 60), ('Bea', 90), ('Olu', 10);`;
+const samples = {
+  python: `def fibonacci(n):
+    a, b = 0, 1
+    for _ in range(n):
+        yield a
+        a, b = b, a + b
+
+print(list(fibonacci(12)))
+
+# Try "while True: pass". It stops after 5 seconds.`,
+  sqlite: `select customer, count(*) as orders, sum(total) as spent
+from orders
+group by customer
+order by spent desc;`,
+  postgres: `select customer, total,
+       sum(total) over (partition by customer order by total) as running
+from orders
+order by customer, total;`,
+};
+
+const $ = (id) => document.getElementById(id);
+const tabs = [...document.querySelectorAll('[data-language]')];
+const runners = {};
+let language;
+
+function choose(name) {
+  if (language) samples[language] = $('code').value;
+  language = name;
+  $('code').value = samples[name];
+  $('status').textContent = '';
+  $('result').replaceChildren();
+  for (const tab of tabs) tab.setAttribute('aria-pressed', tab.dataset.language === name);
+}
+
+function show({ ok, output, tables, error }) {
+  const parts = [];
+  if (output) parts.push(text(output));
+  for (const { columns, rows } of tables) parts.push(grid(columns, rows));
+  if (!ok) parts.push(text(error, 'bad'));
+  $('result').replaceChildren(...(parts.length ? parts : [text('No output.')]));
+}
+
+function text(value, className = '') {
+  const pre = document.createElement('pre');
+  pre.textContent = value;
+  pre.className = className;
+  return pre;
+}
+
+function grid(columns, rows) {
+  const table = document.createElement('table');
+  const head = table.createTHead().insertRow();
+  for (const column of columns) {
+    const th = document.createElement('th');
+    th.scope = 'col';
+    th.textContent = column;
+    head.append(th);
+  }
+  const body = table.createTBody();
+  for (const row of rows) {
+    const tr = body.insertRow();
+    for (const value of row) tr.insertCell().textContent = value === null ? 'NULL' : String(value);
+  }
+  return table;
+}
+
+async function run() {
+  const started = language;
+  const runner = (runners[started] ??= createRunner(started));
+  $('run').disabled = true;
+  $('status').textContent = 'Running. The first run downloads the language.';
+  try {
+    const result = await runner.run($('code').value, started === 'python' ? {} : { setup: SETUP });
+    if (started !== language) return;
+    $('status').textContent = `${result.ok ? 'Finished' : 'Stopped'} in ${result.ms} ms`;
+    show(result);
+  } catch (error) {
+    $('status').textContent = '';
+    show({ ok: false, output: '', tables: [], error: error.message });
+  } finally {
+    $('run').disabled = false;
+  }
+}
+
+for (const tab of tabs) tab.onclick = () => choose(tab.dataset.language);
+$('run').onclick = run;
+$('code').onkeydown = (event) => {
+  if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !$('run').disabled) run();
+};
+choose('python');
+</script>
+</body>
+</html>

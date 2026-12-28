@@ -1,0 +1,16 @@
+{
+  "name": "browser-code-runner",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Run Python, SQLite and PostgreSQL in the browser, with no server.",
+  "license": "MIT",
+  "type": "module",
+  "exports": "./src/runner.js",
+  "scripts": {
+    "start": "node serve.js",
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.55.0"
+  }
+}
