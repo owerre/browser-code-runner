@@ -84,6 +84,6 @@ npm test
 
 ## About
 
-Written by [Solomon Owerre](https://github.com/Owerre). [CodeBaobab](https://codebaobab.com) uses the same approach to run its practice problems.
+Written by [Solomon Owerre](https://github.com/owerre). [CodeBaobab](https://codebaobab.com) uses the same approach to run its practice problems.
 
 [MIT license](LICENSE)
